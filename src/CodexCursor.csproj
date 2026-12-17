@@ -11,6 +11,7 @@
     <RootNamespace>CodexCursor</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <Version>1.0.0</Version>
     <Product>Codex Cursor</Product>
     <Description>Codex Computer Use style cursor overlay</Description>

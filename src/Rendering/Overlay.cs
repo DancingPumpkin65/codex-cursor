@@ -925,6 +925,73 @@ internal sealed unsafe class Overlay
         finally { o._bits = IntPtr.Zero; Marshal.FreeHGlobal(buf); }
     }
 
+    /// <summary>The app icon: the resting arrow centred in a square of 32 canvas units, with its
+    /// glow faded out in a circle so it never meets the square's edge. n x n pixels.</summary>
+    public static Bitmap IconImage(int n, Settings s)
+    {
+        const double cx = 67.3, cy = 67.2, span = 32, fadeIn = 11.5, fadeOut = 15.5;
+        int k = Math.Max(2, (int)Math.Ceiling(n * 2 / span));   // render at >= 2x, then downsample
+        int size = 126 * k;
+        var (r, gg, b) = s.Rgb();
+        var fog = Artwork.RenderFog(size, k, r, gg, b);
+        var arrow = Artwork.RenderArrow(size, k, BodyFill);
+        var buf = new byte[size * size * 4];
+        fixed (byte* d = buf)
+        {
+            Draw(d, size, fog, Affine.Identity, Math.Min(1, s.Glow));
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    double dx = (x + 0.5) / k - cx, dy = (y + 0.5) / k - cy;
+                    double t = Math.Clamp((fadeOut - Math.Sqrt(dx * dx + dy * dy)) / (fadeOut - fadeIn), 0, 1);
+                    double m = t * t * (3 - 2 * t);
+                    if (m >= 1) continue;
+                    byte* p = d + (y * size + x) * 4;
+                    for (int c = 0; c < 4; c++) p[c] = (byte)(p[c] * m);
+                }
+            Draw(d, size, arrow, Affine.Identity, 1);
+        }
+        using var full = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        var data = full.LockBits(new Rectangle(0, 0, size, size), System.Drawing.Imaging.ImageLockMode.WriteOnly, full.PixelFormat);
+        for (int y = 0; y < size; y++) Marshal.Copy(buf, y * size * 4, data.Scan0 + y * data.Stride, size * 4);
+        full.UnlockBits(data);
+
+        var bmp = new Bitmap(n, n, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(bmp);
+        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+        float h = (float)(span / 2 * k);
+        g.DrawImage(full, new RectangleF(0, 0, n, n), new RectangleF((float)(cx * k) - h, (float)(cy * k) - h, 2 * h, 2 * h), GraphicsUnit.Pixel);
+        return bmp;
+    }
+
+    /// <summary>Writes a multi-size .ico (PNG entries) of the app icon.</summary>
+    public static void ExportIcon(string path)
+    {
+        var s = new Settings();
+        int[] sizes = { 16, 20, 24, 32, 40, 48, 64, 128, 256 };
+        var pngs = sizes.Select(n =>
+        {
+            using var b = IconImage(n, s);
+            using var ms = new MemoryStream();
+            b.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+            return ms.ToArray();
+        }).ToArray();
+        using var w = new BinaryWriter(File.Create(path));
+        w.Write((ushort)0); w.Write((ushort)1); w.Write((ushort)sizes.Length);
+        int offset = 6 + 16 * sizes.Length;
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+            w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+            w.Write((byte)0); w.Write((byte)0);
+            w.Write((ushort)1); w.Write((ushort)32);
+            w.Write(pngs[i].Length); w.Write(offset);
+            offset += pngs[i].Length;
+        }
+        foreach (var p in pngs) w.Write(p);
+    }
+
     /// <summary>Static preview (no motion) for the tray icon / settings window.</summary>
     public static Bitmap Preview(int px, Settings s)
     {

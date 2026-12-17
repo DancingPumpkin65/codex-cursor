@@ -39,6 +39,11 @@ internal static class Program
             Overlay.ExportAssets(args[1], scale);
             return 0;
         }
+        if (args.Length >= 2 && args[0] == "--export-icon")
+        {
+            Overlay.ExportIcon(args[1]);
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--settings-smoke")
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
