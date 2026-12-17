@@ -752,87 +752,152 @@ internal sealed unsafe class Overlay
     private static uint Fetch(uint* s32, int sw, int sh, int x, int y) =>
         (uint)x < (uint)sw && (uint)y < (uint)sh ? s32[y * sw + x] : 0u;
 
-    /// <summary>Renders a sheet of animation states (rest, pressed, moving, fast + trail) on light and dark backgrounds.</summary>
-    public static void SnapshotSheet(string path, Settings s, double scale)
+    private static readonly (string slug, string label, double axis, double k, double lean, double press, double vx, double vy, CursorKind kind, double load, CursorKind? from)[] States =
+    {
+        ("rest", "Rest", 0, 0, 0, 1, 0, 0, CursorKind.Arrow, 0, null),
+        ("pressed", "Pressed", 0, 0, 0, 0.7, 0, 0, CursorKind.Arrow, 0, null),
+        ("moving", "Moving", 0, 0.35, 14, 1, 900, 0, CursorKind.Arrow, 0, null),
+        ("moving-fast", "Fast + trail", 35, 0.9, 18, 1, 2600, 1800, CursorKind.Arrow, 0, null),
+        ("loading", "Loading", 0, 0, 10, 1, 0, 0, CursorKind.Loading, 1, null),
+        ("link-hand", "Link", 0, 0, 0, 1, 0, 0, CursorKind.Hand, 0, null),
+        ("text", "Text", 0, 0, 0, 1, 0, 0, CursorKind.IBeam, 0, null),
+        ("resize-diagonal", "Resize \\", 0, 0, 0, 1, 0, 0, CursorKind.SizeNWSE, 0, null),
+        ("resize-diagonal-alt", "Resize /", 0, 0, 0, 1, 0, 0, CursorKind.SizeNESW, 0, null),
+        ("resize-horizontal", "Resize \u2194", 0, 0, 0, 1, 0, 0, CursorKind.SizeWE, 0, null),
+        ("resize-vertical", "Resize \u2195", 0, 0, 0, 1, 0, 0, CursorKind.SizeNS, 0, null),
+        ("move", "Move", 0, 0, 0, 1, 0, 0, CursorKind.SizeAll, 0, null),
+        ("crosshair", "Crosshair", 0, 0, 0, 1, 0, 0, CursorKind.Cross, 0, null),
+        ("transition-arrow-to-hand-25", "Arrow\u2192hand 25%", 0, 0, 0, 1, 0, 0, CursorKind.Hand, 0.25, CursorKind.Arrow),
+        ("transition-arrow-to-hand-50", "Arrow\u2192hand 50%", 0, 0, 0, 1, 0, 0, CursorKind.Hand, 0.5, CursorKind.Arrow),
+        ("transition-arrow-to-hand-75", "Arrow\u2192hand 75%", 0, 0, 0, 1, 0, 0, CursorKind.Hand, 0.75, CursorKind.Arrow),
+    };
+
+    /// <summary>Renders every animation state as its own transparent bitmap (full canvas, hotspot at the same spot).</summary>
+    private static List<(string slug, string label, Bitmap bmp)> RenderStates(Settings s, double scale, out int size, out double hot)
     {
         var o = new Overlay(s);
-        int size = (int)Math.Ceiling(Artwork.Canvas * scale);
+        size = (int)Math.Ceiling(Artwork.Canvas * scale);
         o.BuildLayers(scale, size, s);
-        double hot = Artwork.HotspotCanvas * scale;
-        var states = new (string name, double axis, double k, double lean, double press, double vx, double vy, CursorKind kind, double load)[]
-        {
-            ("rest", 0, 0, 0, 1, 0, 0, CursorKind.Arrow, 0),
-            ("pressed", 0, 0, 0, 0.7, 0, 0, CursorKind.Arrow, 0),
-            ("moving right", 0, 0.35 * s.Motion / 0.6, 14, 1, 900, 0, CursorKind.Arrow, 0),
-            ("fast diagonal", 35, 0.9 * s.Motion, 18, 1, 2600, 1800, CursorKind.Arrow, 0),
-            ("loading", 0, 0, 10, 1, 0, 0, CursorKind.Loading, 1),
-            ("link", 0, 0, 0, 1, 0, 0, CursorKind.Hand, 0),
-            ("text", 0, 0, 0, 1, 0, 0, CursorKind.IBeam, 0),
-            ("resize", 0, 0, 0, 1, 0, 0, CursorKind.SizeNWSE, 0),
-            ("move", 0, 0, 0, 1, 0, 0, CursorKind.SizeAll, 0),
-            ("cross", 0, 0, 0, 1, 0, 0, CursorKind.Cross, 0),
-            ("arrow>hand 25%", 0, 0, 0, 1, 0, 0, CursorKind.Hand, 0.25),
-            ("arrow>hand 50%", 0, 0, 0, 1, 0, 0, CursorKind.Hand, 0.5),
-            ("arrow>hand 75%", 0, 0, 0, 1, 0, 0, CursorKind.Hand, 0.75),
-        };
-        int cols = states.Length;
-        using var sheet = new Bitmap(cols * size, 2 * size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        using var g = Graphics.FromImage(sheet);
-        g.FillRectangle(new SolidBrush(Color.FromArgb(236, 238, 242)), 0, 0, cols * size, size);
-        g.FillRectangle(new SolidBrush(Color.FromArgb(30, 32, 38)), 0, size, cols * size, size);
+        hot = Artwork.HotspotCanvas * scale;
+        var list = new List<(string, string, Bitmap)>();
         IntPtr buf = Marshal.AllocHGlobal(size * size * 4);
         try
         {
             o._bits = buf;
-            for (int i = 0; i < cols; i++)
+            foreach (var st in States)
             {
-                var st = states[i];
-                o._axis.Snap(st.axis); o._stretch.Snap(st.k); o._lean.Snap(st.lean); o._press.Snap(st.press);
+                double k = st.k * s.Motion / 0.6;
+                o._axis.Snap(st.axis); o._stretch.Snap(k); o._lean.Snap(st.lean); o._press.Snap(st.press);
                 o._kind = o._prevKind = st.kind; o._kindT = 1; o._load.Snap(st.load); o._sway = 0;
-                if (st.name.StartsWith("arrow>")) { o._prevKind = CursorKind.Arrow; o._kindT = st.load; o._load.Snap(0); }
+                if (st.from is CursorKind from) { o._prevKind = from; o._kindT = st.load; o._load.Snap(0); }
                 o._vx = st.vx; o._vy = st.vy;
-                o.Render(size, scale, hot, st.k, s);
-                using var bmp = new Bitmap(size, size, size * 4, System.Drawing.Imaging.PixelFormat.Format32bppPArgb, buf);
-                g.DrawImageUnscaled(bmp, i * size, 0);
-                g.DrawImageUnscaled(bmp, i * size, size);
-                using var pen = new Pen(Color.FromArgb(160, 255, 0, 0));
-                g.DrawLine(pen, (float)(i * size + hot - 4), (float)hot, (float)(i * size + hot + 4), (float)hot);
-                g.DrawLine(pen, (float)(i * size + hot), (float)(hot - 4), (float)(i * size + hot), (float)(hot + 4));
+                o.Render(size, scale, hot, k, s);
+                using var view = new Bitmap(size, size, size * 4, System.Drawing.Imaging.PixelFormat.Format32bppPArgb, buf);
+                var copy = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (var cg = Graphics.FromImage(copy)) cg.DrawImageUnscaled(view, 0, 0);
+                list.Add((st.slug, st.label, copy));
             }
         }
         finally { o._bits = IntPtr.Zero; Marshal.FreeHGlobal(buf); }
-        sheet.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        return list;
     }
 
-    /// <summary>Builds the Codex hardware cursors (without installing them) and draws them with their hotspots.</summary>
-    public static void CursorSheet(string path, Settings s, double scale)
+    /// <summary>Lays images out in one sheet: a light row and a dark row, optional labels and click-point marks.</summary>
+    private static Bitmap Sheet(IReadOnlyList<(string label, Bitmap bmp, Point hotspot)> items, int cell, bool labels, bool marks)
+    {
+        int labelH = labels ? 34 : 0;
+        var sheet = new Bitmap(cell * items.Count, labelH + 2 * cell, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(sheet);
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        g.FillRectangle(new SolidBrush(Color.White), 0, 0, sheet.Width, labelH);
+        g.FillRectangle(new SolidBrush(Color.FromArgb(236, 238, 242)), 0, labelH, sheet.Width, cell);
+        g.FillRectangle(new SolidBrush(Color.FromArgb(30, 32, 38)), 0, labelH + cell, sheet.Width, cell);
+        using var font = new Font("Segoe UI", 15f, GraphicsUnit.Pixel);
+        using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        for (int i = 0; i < items.Count; i++)
+        {
+            var (label, bmp, hs) = items[i];
+            if (labels) g.DrawString(label, font, Brushes.DimGray, new RectangleF(i * cell, 0, cell, labelH), fmt);
+            for (int row = 0; row < 2; row++)
+            {
+                int ox = i * cell + (cell - bmp.Width) / 2, oy = labelH + row * cell + (cell - bmp.Height) / 2;
+                g.DrawImageUnscaled(bmp, ox, oy);
+                if (marks) g.FillRectangle(Brushes.Red, ox + hs.X - 1, oy + hs.Y - 1, 3, 3);
+            }
+        }
+        return sheet;
+    }
+
+    /// <summary>Renders a sheet of every animation state on light and dark backgrounds (developer view, hotspots marked).</summary>
+    public static void SnapshotSheet(string path, Settings s, double scale)
+    {
+        var states = RenderStates(s, scale, out int size, out double hot);
+        var h = new Point((int)Math.Round(hot), (int)Math.Round(hot));
+        using var sheet = Sheet(states.Select(x => (x.label, x.bmp, h)).ToList(), size, labels: true, marks: true);
+        sheet.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        foreach (var x in states) x.bmp.Dispose();
+    }
+
+    private static readonly Dictionary<uint, (string slug, string label)> CursorNames = new()
+    {
+        [32512] = ("arrow", "Arrow"), [32649] = ("link-hand", "Link"), [32650] = ("app-starting", "App starting"),
+        [32514] = ("busy", "Busy"), [32513] = ("text", "Text"), [32515] = ("crosshair", "Crosshair"),
+        [32642] = ("resize-diagonal", "Resize \\"), [32643] = ("resize-diagonal-alt", "Resize /"),
+        [32644] = ("resize-horizontal", "Resize \u2194"), [32645] = ("resize-vertical", "Resize \u2195"), [32646] = ("move", "Move"),
+    };
+
+    /// <summary>Builds the Codex hardware cursors (without installing them) as bitmaps with their hotspots.</summary>
+    private static List<(string slug, string label, Bitmap bmp, Point hotspot)> RenderHardwareCursors(Settings s, double scale)
     {
         var o = new Overlay(s);
         int size = (int)Math.Ceiling(Artwork.Canvas * scale);
         o.BuildLayers(scale, size, s);
         o.BuildCodexCursors(s, scale, size);
-        var cursors = CursorGuard.CodexCursors;
-        int cell = 140;
-        using var sheet = new Bitmap(cell * cursors.Count, cell * 2);
-        using var g = Graphics.FromImage(sheet);
-        g.FillRectangle(new SolidBrush(Color.FromArgb(236, 238, 242)), 0, 0, sheet.Width, cell);
-        g.FillRectangle(new SolidBrush(Color.FromArgb(30, 32, 38)), 0, cell, sheet.Width, cell);
-        int i = 0;
-        foreach (var (id, h) in cursors)
+        var list = new List<(string, string, Bitmap, Point)>();
+        foreach (var (id, h) in CursorGuard.CodexCursors)
         {
             GetIconInfo(h, out ICONINFO ii);
-            using var bmp = Icon.FromHandle(h).ToBitmap();
-            for (int row = 0; row < 2; row++)
-            {
-                int ox = i * cell + 20, oy = row * cell + 20;
-                g.DrawImageUnscaled(bmp, ox, oy);
-                g.FillRectangle(Brushes.Red, ox + ii.xHotspot - 1, oy + ii.yHotspot - 1, 3, 3);
-            }
-            g.DrawString($"{id} {bmp.Width}x{bmp.Height}", SystemFonts.DefaultFont, Brushes.Gray, i * cell + 2, 2);
+            var bmp = Icon.FromHandle(h).ToBitmap();
+            var (slug, label) = CursorNames.TryGetValue(id, out var n) ? n : (id.ToString(), id.ToString());
+            list.Add((slug, label, bmp, new Point(ii.xHotspot, ii.yHotspot)));
             DeleteObject(ii.hbmColor); DeleteObject(ii.hbmMask);
-            i++;
         }
+        return list;
+    }
+
+    /// <summary>Draws the hardware cursors in one sheet with their click points in red.</summary>
+    public static void CursorSheet(string path, Settings s, double scale)
+    {
+        var cursors = RenderHardwareCursors(s, scale);
+        int cell = cursors.Max(c => Math.Max(c.bmp.Width, c.bmp.Height)) + 40;
+        using var sheet = Sheet(cursors.Select(c => (c.label, c.bmp, c.hotspot)).ToList(), cell, labels: true, marks: true);
         sheet.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        foreach (var c in cursors) c.bmp.Dispose();
+    }
+
+    /// <summary>
+    /// Writes the repository's preview assets with default settings: each overlay state and each hardware cursor
+    /// as its own transparent PNG, plus combined sheets of both.
+    /// </summary>
+    public static void ExportAssets(string dir, double scale)
+    {
+        var s = new Settings();
+        string statesDir = Path.Combine(dir, "states"), cursorsDir = Path.Combine(dir, "cursors");
+        Directory.CreateDirectory(statesDir);
+        Directory.CreateDirectory(cursorsDir);
+
+        var states = RenderStates(s, scale, out int size, out _);
+        foreach (var x in states) x.bmp.Save(Path.Combine(statesDir, x.slug + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+        using (var sheet = Sheet(states.Select(x => (x.label, x.bmp, Point.Empty)).ToList(), size, labels: true, marks: false))
+            sheet.Save(Path.Combine(dir, "preview.png"), System.Drawing.Imaging.ImageFormat.Png);
+        foreach (var x in states) x.bmp.Dispose();
+
+        var cursors = RenderHardwareCursors(s, scale);
+        foreach (var c in cursors) c.bmp.Save(Path.Combine(cursorsDir, c.slug + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+        int cell = cursors.Max(c => Math.Max(c.bmp.Width, c.bmp.Height)) + 40;
+        using (var sheet = Sheet(cursors.Select(c => (c.label, c.bmp, c.hotspot)).ToList(), cell, labels: true, marks: true))
+            sheet.Save(Path.Combine(dir, "hardware-cursors.png"), System.Drawing.Imaging.ImageFormat.Png);
+        foreach (var c in cursors) c.bmp.Dispose();
     }
 
     /// <summary>Times the worst-case frame (fast diagonal + trail + stretch) and writes the result to the log.</summary>

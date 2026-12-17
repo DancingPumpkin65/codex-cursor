@@ -32,6 +32,13 @@ internal static class Program
             Overlay.CursorSheet(args[1], Settings.Load(), scale);
             return 0;
         }
+        if (args.Length >= 2 && args[0] == "--export-assets")
+        {
+            double scale = args.Length >= 3 && double.TryParse(args[2], System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double sc) ? sc : 2;
+            Overlay.ExportAssets(args[1], scale);
+            return 0;
+        }
         if (args.Length >= 2 && args[0] == "--settings-smoke")
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
