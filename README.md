@@ -18,7 +18,7 @@ Right-click the tray icon to open the menu. Left-click toggles the cursor on and
 |---|---|
 | Enabled | Turns the Codex cursor on or off; off means your normal cursor. |
 | Settings… | Size, colour, glow strength, animation speed, tilt/stretch amount, glide smoothing, motion trail, and whether to replace the link hand. Changes apply live. |
-| Start with Windows | Adds or removes a `CodexCursor` entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. |
+| Start with Windows | Adds or removes a `CodexCursor` entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, plus a `CodexCursor` sign-in task in Task Scheduler as a backup, because Explorer sometimes skips Run entries. Only one copy ever runs. |
 | Exit | Restores your cursor and quits. |
 
 Each standard Windows cursor gets a Codex-style version:
@@ -56,7 +56,7 @@ Manual restore is always available:
 ## Uninstall
 
 1. Click **Exit** in the tray menu.
-2. Run the following. It removes the start-up entry, restores the cursors and deletes `%LOCALAPPDATA%\CodexCursor` (settings and log):
+2. Run the following. It removes the start-up entry and sign-in task, restores the cursors and deletes `%LOCALAPPDATA%\CodexCursor` (settings and log):
 
 ```powershell
 & ".\dist\CodexCursor.exe" --uninstall

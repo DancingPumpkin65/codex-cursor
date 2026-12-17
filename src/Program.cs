@@ -91,6 +91,7 @@ internal static class Program
         CursorGuard.Init();
         CursorGuard.StartWatchdog();
         Log.Write("Started " + Environment.ProcessPath);
+        ThreadPool.QueueUserWorkItem(_ => { try { Autostart.Refresh(); } catch (Exception e) { Log.Write("Autostart refresh: " + e.Message); } });
         try
         {
             using var app = new TrayApp();
