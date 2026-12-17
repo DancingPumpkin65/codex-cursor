@@ -97,8 +97,25 @@ Two things are unavoidably different. Codex glides its cursor along a curved Bé
 | `src/Rendering/` | The artwork (paths, glow, glyphs) and the overlay render loop with its animations. |
 | `src/UI/` | Tray icon, emergency hotkey and the settings window. |
 | `src/Config/` | Settings file and the start-with-Windows entry. |
-| `assets/` | Preview images. |
+| `assets/` | Preview images: every state on its own and combined (see [Assets](#assets)). |
 | `scripts/` | Build script. |
+
+## Assets
+
+| Path | Contents |
+|---|---|
+| `assets/preview.png` | All overlay states in one image, on light and dark backgrounds. |
+| `assets/states/*.png` | Each overlay state on its own, transparent, at 200 %: `rest`, `pressed`, `moving`, `moving-fast`, `loading`, `link-hand`, `text`, `resize-*`, `move`, `crosshair`, and the arrow-to-hand transition at 25/50/75 %. All share one canvas size with the click point in the same place, so they line up as frames. |
+| `assets/hardware-cursors.png` | All real Windows cursors (used over system pop-ups) in one image, click points in red. |
+| `assets/cursors/*.png` | Each of those cursors on its own, transparent, cropped to its glow. |
+
+They're generated from the code with default settings. To regenerate them, from the project folder after building:
+
+```powershell
+& .\dist\CodexCursor.exe --export-assets .\assets 2
+```
+
+The last number is the scale (2 = 200 %).
 
 ## Build
 
