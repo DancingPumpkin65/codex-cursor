@@ -66,6 +66,7 @@ internal sealed unsafe class Overlay
     private volatile bool _justEnabled;
     public int PressSerial;               // incremented by the low-level mouse hook
     public int HookButtons;               // bitmask maintained by the hook
+    private double _hookOnlyFor;          // how long the hook has reported a press the button state doesn't show
     public long LastFrameTicks;           // heartbeat for the UI-thread stall detector
     public volatile string Fault;         // set if the render thread dies
     private Thread _thread;
@@ -353,6 +354,15 @@ internal sealed unsafe class Overlay
             // press / release
             int buttons = Volatile.Read(ref HookButtons);
             bool asyncDown = (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0 || (GetAsyncKeyState(0x04) & 0x8000) != 0;
+            // The hook can miss a button-up (Windows doesn't send it hook events for admin windows, and
+            // drops hooks that time out), which would leave the arrow stuck at the pressed size. If the
+            // hook says "down" but the real button state has said "up" for a moment, trust the button.
+            if (buttons != 0 && !asyncDown)
+            {
+                _hookOnlyFor += dt;
+                if (_hookOnlyFor > 0.15) { Interlocked.And(ref HookButtons, ~buttons); buttons = 0; _hookOnlyFor = 0; }
+            }
+            else _hookOnlyFor = 0;
             bool pressed = buttons != 0 || asyncDown;
             int serial = Volatile.Read(ref PressSerial);
             bool newPress = serial != _lastSerial || (pressed && !_wasPressed);
